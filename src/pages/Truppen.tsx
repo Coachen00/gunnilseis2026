@@ -1,16 +1,47 @@
 import KedjaHero from "@/components/kedja/KedjaHero";
 import SectionReveal from "@/components/SectionReveal";
+import PlayerStatusEditor from "@/components/truppen/PlayerStatusEditor";
 import { useSquad } from "@/hooks/useSquad";
+import { useIsAdmin } from "@/hooks/useIsAdmin";
+import {
+  STATUS_LABELS,
+  formatReturnDate,
+  unavailablePlayers,
+  usePlayerStatus,
+  type PlayerStatus,
+} from "@/hooks/usePlayerStatus";
 import { POSITION_LABELS, groupSquadByPosition, type Position } from "@/data/squad";
 import { Loader2, ExternalLink } from "lucide-react";
 import { cn } from "@/lib/utils";
 
 const POSITION_ORDER: Position[] = ["GK", "DEF", "MID", "FWD"];
 
+const StatusBadge = ({ status }: { status: PlayerStatus }) => (
+  <span
+    className={cn(
+      "inline-flex items-center rounded-sm px-1.5 py-0.5 font-mono text-[10px] font-bold uppercase tracking-[0.14em]",
+      status.status === "injured"
+        ? "bg-kedja-lime text-kedja-ink"
+        : "border border-kedja-deep/30 bg-kedja-mint text-kedja-deep"
+    )}
+  >
+    {STATUS_LABELS[status.status]}
+  </span>
+);
+
+const statusDetails = (status: PlayerStatus) =>
+  [status.note, status.expected_return && `åter ${formatReturnDate(status.expected_return)}`]
+    .filter(Boolean)
+    .join(" · ");
+
 const Truppen = () => {
   const { players, staff, loading, usingFallback } = useSquad();
   const grouped = groupSquadByPosition(players);
   const totalPlayers = players.length;
+  const { isAdmin } = useIsAdmin();
+  const { byName, ready: statusReady, setStatus } = usePlayerStatus();
+  const canEdit = isAdmin && statusReady;
+  const unavailable = unavailablePlayers(players, byName);
 
   return (
     <div className="bg-kedja-paper">
@@ -31,6 +62,41 @@ const Truppen = () => {
           <div className="mb-8 inline-flex items-center gap-2 rounded-md border border-kedja-green/30 bg-kedja-green/5 px-3 py-1.5 font-mono text-[10px] font-bold uppercase tracking-[0.18em] text-kedja-green">
             Fallback-data · väntar på första syncen
           </div>
+        )}
+
+        {statusReady && (
+          <section
+            aria-labelledby="tillganglighet-rubrik"
+            className="mb-8 rounded-md border border-kedja-border/70 bg-white px-5 py-4"
+          >
+            <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+              <span className="font-mono text-[10px] font-bold uppercase tracking-[0.22em] text-kedja-green">
+                Tillgänglighet
+              </span>
+              <h2 id="tillganglighet-rubrik" className="text-xl text-kedja-ink">
+                {unavailable.length === 0
+                  ? "Alla tillgängliga"
+                  : `${unavailable.length} ej tillgänglig${unavailable.length === 1 ? "" : "a"}`}
+              </h2>
+            </div>
+            {unavailable.length > 0 && (
+              <ul className="mt-3 flex flex-wrap gap-2">
+                {unavailable.map(({ player, status }) => {
+                  const details = statusDetails(status);
+                  return (
+                    <li
+                      key={player.name}
+                      className="inline-flex flex-wrap items-center gap-2 rounded-sm border border-kedja-border/70 bg-kedja-paper px-2.5 py-1.5"
+                    >
+                      <span className="text-sm font-bold tracking-tight text-kedja-ink">{player.name}</span>
+                      <StatusBadge status={status} />
+                      {details && <span className="text-xs text-kedja-deep/80">{details}</span>}
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </section>
         )}
 
         {/* Spelare per position */}
@@ -55,31 +121,50 @@ const Truppen = () => {
                   </span>
                 </header>
                 <ul className="divide-y divide-kedja-border/50">
-                  {list.map((player) => (
-                    <li
-                      key={player.name}
-                      className="group flex items-center gap-3 px-5 py-3 transition-colors hover:bg-kedja-paper"
-                    >
-                      <span
-                        className={cn(
-                          "grid h-8 w-8 flex-shrink-0 place-items-center rounded-sm font-mono text-xs font-black",
-                          player.jerseyNumber
-                            ? "border border-kedja-green/30 bg-kedja-green/5 text-kedja-green"
-                            : "border border-kedja-border/70 text-kedja-deep/70"
-                        )}
+                  {list.map((player) => {
+                    const status = byName.get(player.name);
+                    const details = status && statusDetails(status);
+                    return (
+                      <li
+                        key={player.name}
+                        className="group flex items-center gap-3 px-5 py-3 transition-colors hover:bg-kedja-paper"
                       >
-                        {player.jerseyNumber ?? "—"}
-                      </span>
-                      <span className="flex-1 text-sm font-bold tracking-tight text-kedja-ink">
-                        {player.name}
-                      </span>
-                      {player.birthYear && (
-                        <span className="font-mono text-[10px] text-kedja-deep/70">
-                          ’{String(player.birthYear).slice(2)}
+                        <span
+                          className={cn(
+                            "grid h-8 w-8 flex-shrink-0 place-items-center rounded-sm font-mono text-xs font-black",
+                            player.jerseyNumber
+                              ? "border border-kedja-green/30 bg-kedja-green/5 text-kedja-green"
+                              : "border border-kedja-border/70 text-kedja-deep/70"
+                          )}
+                        >
+                          {player.jerseyNumber ?? "—"}
                         </span>
-                      )}
-                    </li>
-                  ))}
+                        <span className="min-w-0 flex-1">
+                          <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                            <span className="text-sm font-bold tracking-tight text-kedja-ink">
+                              {player.name}
+                            </span>
+                            {status && <StatusBadge status={status} />}
+                          </span>
+                          {details && (
+                            <span className="mt-0.5 block text-xs text-kedja-deep/80">{details}</span>
+                          )}
+                        </span>
+                        {player.birthYear && (
+                          <span className="font-mono text-[10px] text-kedja-deep/70">
+                            ’{String(player.birthYear).slice(2)}
+                          </span>
+                        )}
+                        {canEdit && (
+                          <PlayerStatusEditor
+                            playerName={player.name}
+                            current={status}
+                            onSave={(input) => setStatus(player.name, input)}
+                          />
+                        )}
+                      </li>
+                    );
+                  })}
                   {list.length === 0 && (
                     <li className="px-5 py-6 text-center text-xs text-kedja-deep/70">
                       Inga spelare i denna grupp ännu.

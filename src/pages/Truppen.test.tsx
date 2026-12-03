@@ -1,0 +1,223 @@
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { MemoryRouter } from "react-router-dom";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import Truppen from "./Truppen";
+import { formatReturnDate, unavailablePlayers, type PlayerStatus } from "@/hooks/usePlayerStatus";
+import { makeTestQueryClient, routerFuture } from "@/test/test-utils";
+import type { Player } from "@/data/squad";
+
+const PLAYERS: Player[] = [
+  { name: "Anton Ek", position: "GK", jerseyNumber: 1 },
+  { name: "Bilal Ali", position: "DEF", jerseyNumber: 4 },
+  { name: "Carl Berg", position: "MID", jerseyNumber: 8 },
+  { name: "David Lind", position: "FWD", jerseyNumber: 9 },
+];
+
+const state = vi.hoisted(() => ({
+  isAdmin: false,
+  hasSession: true,
+  rows: [] as unknown[],
+  selectError: null as null | { code: string; message: string },
+  upsert: vi.fn(),
+  deleteEq: vi.fn(),
+}));
+
+vi.mock("@/integrations/supabase/client", () => {
+  const channel = { on: () => channel, subscribe: () => channel };
+  return {
+    supabase: {
+      from: (table: string) => {
+        if (table !== "player_status") throw new Error(`oväntad tabell ${table}`);
+        return {
+          select: async () => ({ data: state.selectError ? null : state.rows, error: state.selectError }),
+          upsert: async (...args: unknown[]) => {
+            state.upsert(...args);
+            return { error: null };
+          },
+          delete: () => ({
+            eq: async (...args: unknown[]) => {
+              state.deleteEq(...args);
+              return { error: null };
+            },
+          }),
+        };
+      },
+      channel: () => channel,
+      removeChannel: async () => undefined,
+      auth: {
+        getSession: async () => ({
+          data: { session: state.hasSession ? { user: { id: "admin-1" } } : null },
+          error: null,
+        }),
+        getUser: async () => ({ data: { user: { id: "admin-1" } }, error: null }),
+        onAuthStateChange: () => ({ data: { subscription: { unsubscribe: () => undefined } } }),
+      },
+    },
+  };
+});
+
+vi.mock("@/hooks/useIsAdmin", () => ({
+  useIsAdmin: () => ({ isAdmin: state.isAdmin, loading: false, user: null }),
+}));
+
+vi.mock("@/hooks/useSquad", () => ({
+  useSquad: () => ({ players: PLAYERS, staff: [], loading: false, usingFallback: false }),
+}));
+
+const injured: PlayerStatus = {
+  player_name: "Bilal Ali",
+  status: "injured",
+  note: "ljumske",
+  expected_return: "2026-12-12",
+};
+const sick: PlayerStatus = { player_name: "Carl Berg", status: "sick", note: null, expected_return: null };
+
+const renderPage = () =>
+  render(
+    <QueryClientProvider client={makeTestQueryClient()}>
+      <MemoryRouter initialEntries={["/truppen"]} future={routerFuture}>
+        <Truppen />
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+
+const playerRow = (name: string) => screen.getAllByText(name).map((el) => el.closest("li")!).at(-1)!;
+
+describe("Truppen — skadade och sjuka", () => {
+  beforeEach(() => {
+    state.isAdmin = false;
+    state.hasSession = true;
+    state.rows = [];
+    state.selectError = null;
+    state.upsert.mockClear();
+    state.deleteEq.mockClear();
+  });
+  afterEach(cleanup);
+
+  it("visar status per spelare och en sammanfattning med namnen", async () => {
+    state.rows = [injured, sick];
+    renderPage();
+
+    const summary = await screen.findByRole("region", { name: "2 ej tillgängliga" });
+    expect(within(summary).getByText("Bilal Ali")).toBeInTheDocument();
+    expect(within(summary).getByText("Carl Berg")).toBeInTheDocument();
+    expect(within(summary).queryByText("Anton Ek")).toBeNull();
+
+    const bilal = playerRow("Bilal Ali");
+    expect(within(bilal).getByText("Skadad")).toBeInTheDocument();
+    expect(within(bilal).getByText(`ljumske · åter ${formatReturnDate("2026-12-12")}`)).toBeInTheDocument();
+    expect(within(playerRow("Carl Berg")).getByText("Sjuk")).toBeInTheDocument();
+    expect(within(playerRow("Anton Ek")).queryByText(/Skadad|Sjuk/)).toBeNull();
+  });
+
+  it("säger 'Alla tillgängliga' när ingen har status", async () => {
+    renderPage();
+    expect(await screen.findByRole("heading", { name: "Alla tillgängliga" })).toBeInTheDocument();
+  });
+
+  it("använder singular vid en spelare", async () => {
+    state.rows = [sick];
+    renderPage();
+    expect(await screen.findByRole("heading", { name: "1 ej tillgänglig" })).toBeInTheDocument();
+  });
+
+  it("visar ingen redigering för inloggade som inte är admin", async () => {
+    state.rows = [injured];
+    renderPage();
+    await screen.findByRole("heading", { name: "1 ej tillgänglig" });
+    expect(screen.queryByRole("button", { name: /Ändra status/ })).toBeNull();
+  });
+
+  it("låter admin markera en spelare som skadad med not och datum", async () => {
+    state.isAdmin = true;
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: "Ändra status för Anton Ek" }));
+
+    fireEvent.click(screen.getByLabelText("Skadad"));
+    fireEvent.change(screen.getByLabelText("Not (valfri)"), { target: { value: "  knä  " } });
+    fireEvent.change(screen.getByLabelText("Beräknad åter (valfri)"), { target: { value: "2026-12-20" } });
+    fireEvent.click(screen.getByRole("button", { name: "Spara" }));
+
+    await waitFor(() => expect(state.upsert).toHaveBeenCalledTimes(1));
+    expect(state.upsert).toHaveBeenCalledWith(
+      {
+        player_name: "Anton Ek",
+        status: "injured",
+        note: "knä",
+        expected_return: "2026-12-20",
+        updated_by: "admin-1",
+      },
+      { onConflict: "player_name" },
+    );
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Spara" })).toBeNull());
+  });
+
+  it("låter admin återställa en spelare till tillgänglig", async () => {
+    state.isAdmin = true;
+    state.rows = [injured];
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: "Ändra status för Bilal Ali" }));
+
+    expect(screen.getByLabelText("Skadad")).toBeChecked();
+    expect(screen.getByLabelText("Not (valfri)")).toHaveValue("ljumske");
+    fireEvent.click(screen.getByLabelText("Tillgänglig"));
+    expect(screen.queryByLabelText("Not (valfri)")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Spara" }));
+
+    await waitFor(() => expect(state.deleteEq).toHaveBeenCalledWith("player_name", "Bilal Ali"));
+    expect(state.upsert).not.toHaveBeenCalled();
+  });
+
+  it("fungerar utan tabellen: truppen syns, ingen sammanfattning, ingen redigering", async () => {
+    state.isAdmin = true;
+    state.selectError = { code: "PGRST205", message: "Could not find the table 'public.player_status'" };
+    renderPage();
+
+    expect(await screen.findByText("David Lind")).toBeInTheDocument();
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    expect(screen.queryByRole("region", { name: /tillgänglig/ })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Ändra status/ })).toBeNull();
+  });
+});
+
+describe("Truppen — utan Supabase-session (delad inloggning)", () => {
+  afterEach(cleanup);
+
+  it("påstår inte 'Alla tillgängliga' när RLS ger tom lista", async () => {
+    state.isAdmin = false;
+    state.hasSession = false;
+    state.selectError = null;
+    state.rows = [];
+    renderPage();
+
+    expect(await screen.findByText("David Lind")).toBeInTheDocument();
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    expect(screen.queryByRole("heading", { name: "Alla tillgängliga" })).toBeNull();
+    expect(screen.queryByRole("button", { name: /Ändra status/ })).toBeNull();
+  });
+});
+
+describe("unavailablePlayers", () => {
+  it("följer truppens ordning och ignorerar namn utanför truppen", () => {
+    const byName = new Map<string, PlayerStatus>([
+      ["Carl Berg", sick],
+      ["Okänd Spelare", { ...sick, player_name: "Okänd Spelare" }],
+      ["Bilal Ali", injured],
+    ]);
+    expect(unavailablePlayers(PLAYERS, byName).map((u) => u.player.name)).toEqual(["Bilal Ali", "Carl Berg"]);
+  });
+});
+
+describe("formatReturnDate", () => {
+  it("ger kort svenskt datum utan punkt", () => {
+    expect(formatReturnDate("2026-12-12")).toBe("12 dec");
+  });
+  it("lämnar ogiltig text orörd", () => {
+    expect(formatReturnDate("snart")).toBe("snart");
+  });
+});
