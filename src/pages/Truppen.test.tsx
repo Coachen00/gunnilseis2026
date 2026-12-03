@@ -3,7 +3,7 @@ import { MemoryRouter } from "react-router-dom";
 import { QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import Truppen from "./Truppen";
-import { formatReturnDate, unavailablePlayers, type PlayerStatus } from "@/hooks/usePlayerStatus";
+import { formatReturnDate, orphanStatuses, unavailablePlayers, type PlayerStatus } from "@/hooks/usePlayerStatus";
 import { makeTestQueryClient, routerFuture } from "@/test/test-utils";
 import type { Player } from "@/data/squad";
 
@@ -169,6 +169,45 @@ describe("Truppen — skadade och sjuka", () => {
     expect(state.upsert).not.toHaveBeenCalled();
   });
 
+  it("fyller inte om formuläret när statusen ändras under redigering", async () => {
+    state.isAdmin = true;
+    state.rows = [injured];
+    const client = makeTestQueryClient();
+    render(
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={["/truppen"]} future={routerFuture}>
+          <Truppen />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    fireEvent.click(await screen.findByRole("button", { name: "Ändra status för Bilal Ali" }));
+    fireEvent.change(screen.getByLabelText("Not (valfri)"), { target: { value: "lår" } });
+
+    state.rows = [{ ...injured, note: "ändrad av annan" }];
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: ["player_status"] });
+    });
+    expect((await screen.findAllByText(/ändrad av annan/)).length).toBeGreaterThan(0);
+    expect(screen.getByLabelText("Not (valfri)")).toHaveValue("lår");
+  });
+
+  it("visar admin statusrader vars namn saknas i truppen och låter dem tas bort", async () => {
+    state.isAdmin = true;
+    state.rows = [{ ...sick, player_name: "Gammalt Namn" }];
+    renderPage();
+
+    expect(await screen.findByRole("heading", { name: "Alla tillgängliga" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Ta bort status för Gammalt Namn" }));
+    await waitFor(() => expect(state.deleteEq).toHaveBeenCalledWith("player_name", "Gammalt Namn"));
+  });
+
+  it("visar inte föräldralösa statusrader för icke-admin", async () => {
+    state.rows = [{ ...sick, player_name: "Gammalt Namn" }];
+    renderPage();
+    await screen.findByRole("heading", { name: "Alla tillgängliga" });
+    expect(screen.queryByText("Gammalt Namn")).toBeNull();
+  });
+
   it("fungerar utan tabellen: truppen syns, ingen sammanfattning, ingen redigering", async () => {
     state.isAdmin = true;
     state.selectError = { code: "PGRST205", message: "Could not find the table 'public.player_status'" };
@@ -210,6 +249,16 @@ describe("unavailablePlayers", () => {
       ["Bilal Ali", injured],
     ]);
     expect(unavailablePlayers(PLAYERS, byName).map((u) => u.player.name)).toEqual(["Bilal Ali", "Carl Berg"]);
+  });
+});
+
+describe("orphanStatuses", () => {
+  it("returnerar bara rader utan matchande spelare", () => {
+    const byName = new Map<string, PlayerStatus>([
+      ["Carl Berg", sick],
+      ["Gammalt Namn", { ...sick, player_name: "Gammalt Namn" }],
+    ]);
+    expect(orphanStatuses(PLAYERS, byName).map((s) => s.player_name)).toEqual(["Gammalt Namn"]);
   });
 });
 

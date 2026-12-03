@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type FormEvent } from "react";
+import { useId, useState, type FormEvent } from "react";
 import { Loader2, Pencil } from "lucide-react";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import {
@@ -32,13 +32,16 @@ const PlayerStatusEditor = ({ playerName, current, onSave }: Props) => {
   const [error, setError] = useState<string | null>(null);
   const id = useId();
 
-  useEffect(() => {
-    if (!open) return;
-    setChoice(current?.status ?? "available");
-    setNote(current?.note ?? "");
-    setExpectedReturn(current?.expected_return ?? "");
-    setError(null);
-  }, [open, current]);
+  // Fälten fylls bara när popovern öppnas, så en realtime-uppdatering under redigering skriver inte över inmatningen.
+  const handleOpenChange = (next: boolean) => {
+    if (next) {
+      setChoice(current?.status ?? "available");
+      setNote(current?.note ?? "");
+      setExpectedReturn(current?.expected_return ?? "");
+      setError(null);
+    }
+    setOpen(next);
+  };
 
   const unavailable = choice !== "available";
 
@@ -57,10 +60,10 @@ const PlayerStatusEditor = ({ playerName, current, onSave }: Props) => {
   };
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover open={open} onOpenChange={handleOpenChange}>
       <PopoverTrigger
         aria-label={`Ändra status för ${playerName}`}
-        className="grid h-9 w-9 flex-shrink-0 place-items-center rounded-sm border border-transparent text-kedja-deep/70 transition hover:border-kedja-border hover:bg-white hover:text-kedja-green focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kedja-green"
+        className="-my-1.5 grid h-11 w-11 flex-shrink-0 place-items-center rounded-sm border border-transparent text-kedja-deep/70 transition hover:border-kedja-border hover:bg-white hover:text-kedja-green focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kedja-green"
       >
         <Pencil className="h-3.5 w-3.5" aria-hidden />
       </PopoverTrigger>
@@ -77,7 +80,7 @@ const PlayerStatusEditor = ({ playerName, current, onSave }: Props) => {
                 <label
                   key={c.value}
                   className={cn(
-                    "cursor-pointer rounded-sm border px-2 py-2 text-center text-xs font-bold transition has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-kedja-green",
+                    "flex min-h-11 cursor-pointer items-center justify-center rounded-sm border px-2 text-center text-xs font-bold transition has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-kedja-green",
                     choice === c.value
                       ? "border-kedja-green bg-kedja-green text-white"
                       : "border-kedja-border text-kedja-deep hover:bg-kedja-paper",
@@ -112,7 +115,7 @@ const PlayerStatusEditor = ({ playerName, current, onSave }: Props) => {
                   maxLength={NOTE_MAX_LENGTH}
                   onChange={(e) => setNote(e.target.value)}
                   placeholder="t.ex. ljumske"
-                  className="w-full rounded-sm border border-kedja-border bg-white px-2.5 py-2 text-base sm:text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-kedja-green"
+                  className="min-h-11 w-full rounded-sm border border-kedja-border bg-white px-2.5 text-base sm:text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-kedja-green"
                 />
               </div>
               <div>
@@ -127,7 +130,7 @@ const PlayerStatusEditor = ({ playerName, current, onSave }: Props) => {
                   type="date"
                   value={expectedReturn}
                   onChange={(e) => setExpectedReturn(e.target.value)}
-                  className="w-full rounded-sm border border-kedja-border bg-white px-2.5 py-2 text-base sm:text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-kedja-green"
+                  className="min-h-11 w-full rounded-sm border border-kedja-border bg-white px-2.5 py-2 text-base sm:text-sm focus:outline-none focus-visible:ring-2 focus-visible:ring-kedja-green"
                 />
               </div>
             </>
@@ -143,14 +146,14 @@ const PlayerStatusEditor = ({ playerName, current, onSave }: Props) => {
             <button
               type="button"
               onClick={() => setOpen(false)}
-              className="rounded-sm px-3 py-2 text-xs font-bold text-kedja-deep/80 hover:bg-kedja-paper"
+              className="min-h-11 rounded-sm px-4 text-xs font-bold text-kedja-deep/80 hover:bg-kedja-paper focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kedja-green"
             >
               Avbryt
             </button>
             <button
               type="submit"
               disabled={saving}
-              className="inline-flex items-center gap-1.5 rounded-sm bg-kedja-ink px-3 py-2 text-xs font-bold text-kedja-paper transition hover:bg-kedja-deep disabled:opacity-60"
+              className="inline-flex min-h-11 items-center gap-1.5 rounded-sm bg-kedja-ink px-4 text-xs font-bold text-kedja-paper transition hover:bg-kedja-deep focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kedja-green focus-visible:ring-offset-2 disabled:opacity-60"
             >
               {saving && <Loader2 className="h-3 w-3 animate-spin" aria-hidden />}
               Spara

@@ -60,6 +60,12 @@ export function unavailablePlayers(
   });
 }
 
+/** Statusrader vars namn inte längre finns i truppen, t.ex. efter namnbyte i svenskalag.se. */
+export function orphanStatuses(players: Player[], byName: Map<string, PlayerStatus>): PlayerStatus[] {
+  const names = new Set(players.map((p) => p.name));
+  return [...byName.values()].filter((s) => !names.has(s.player_name));
+}
+
 /** "12 dec" — kort svenskt datum för beräknad återkomst. */
 export function formatReturnDate(iso: string): string {
   const [y, m, d] = iso.split("-").map(Number);
@@ -86,9 +92,10 @@ export function usePlayerStatus() {
 
   useRealtimeChannel({ table: TABLE, invalidate: [QUERY_KEY] });
 
+  // Byte av konto eller utloggning: släng cachen så att ingen ser föregående användares data.
   useEffect(() => {
     const { data } = supabase.auth.onAuthStateChange(() => {
-      queryClient.invalidateQueries({ queryKey: QUERY_KEY });
+      queryClient.resetQueries({ queryKey: QUERY_KEY });
     });
     return () => data.subscription.unsubscribe();
   }, [queryClient]);

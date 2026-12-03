@@ -13,7 +13,8 @@
 -- Identisk med supabase/migrations/20261203120000_player_status.sql — denna
 -- fil finns bara för manuell dashboard-paste. Säker att köra flera gånger.
 --
--- Förutsätter att public.touch_updated_at() och public.has_role() redan finns
+-- Förutsätter att public.touch_updated_at(), public.has_role() och
+-- public.is_approved_user() redan finns
 -- (skapade av tidigare migrationer — de gör de i din DB).
 -- ============================================================================
 
@@ -41,14 +42,15 @@ create trigger trg_player_status_updated
   before update on public.player_status
   for each row execute function public.touch_updated_at();
 
--- RLS: alla inloggade läser, bara admin (user_roles.role = 'admin') skriver.
+-- RLS: godkända användare läser (samma krav som AuthGuard på /truppen),
+-- bara admin (user_roles.role = 'admin') skriver. Noterna är hälsouppgifter.
 alter table public.player_status enable row level security;
 
 drop policy if exists "Read player_status" on public.player_status;
 create policy "Read player_status"
   on public.player_status for select
   to authenticated
-  using (true);
+  using (public.is_approved_user() or public.has_role(auth.uid(), 'admin'));
 
 drop policy if exists "Admins insert player_status" on public.player_status;
 create policy "Admins insert player_status"

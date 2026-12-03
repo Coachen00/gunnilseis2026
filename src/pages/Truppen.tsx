@@ -1,3 +1,4 @@
+import { useState } from "react";
 import KedjaHero from "@/components/kedja/KedjaHero";
 import SectionReveal from "@/components/SectionReveal";
 import PlayerStatusEditor from "@/components/truppen/PlayerStatusEditor";
@@ -6,6 +7,7 @@ import { useIsAdmin } from "@/hooks/useIsAdmin";
 import {
   STATUS_LABELS,
   formatReturnDate,
+  orphanStatuses,
   unavailablePlayers,
   usePlayerStatus,
   type PlayerStatus,
@@ -42,6 +44,17 @@ const Truppen = () => {
   const { byName, ready: statusReady, setStatus } = usePlayerStatus();
   const canEdit = isAdmin && statusReady;
   const unavailable = unavailablePlayers(players, byName);
+  const orphans = canEdit ? orphanStatuses(players, byName) : [];
+  const [clearError, setClearError] = useState<string | null>(null);
+
+  const clearOrphan = async (name: string) => {
+    setClearError(null);
+    try {
+      await setStatus(name, { status: "available" });
+    } catch {
+      setClearError(`Kunde inte ta bort statusen för ${name}. Försök igen.`);
+    }
+  };
 
   return (
     <div className="bg-kedja-paper">
@@ -95,6 +108,38 @@ const Truppen = () => {
                   );
                 })}
               </ul>
+            )}
+            {orphans.length > 0 && (
+              <div className="mt-4 border-t border-kedja-border/60 pt-3">
+                <p className="text-xs text-kedja-deep/80">
+                  Status utan spelare i truppen (namnet kan ha ändrats i svenskalag.se). Ta bort och lägg in på nytt
+                  under rätt namn.
+                </p>
+                <ul className="mt-2 flex flex-wrap gap-2">
+                  {orphans.map((status) => (
+                    <li
+                      key={status.player_name}
+                      className="inline-flex items-center gap-2 rounded-sm border border-dashed border-kedja-border bg-white py-0.5 pl-2.5 pr-0.5"
+                    >
+                      <span className="text-sm font-bold tracking-tight text-kedja-ink">{status.player_name}</span>
+                      <StatusBadge status={status} />
+                      <button
+                        type="button"
+                        onClick={() => clearOrphan(status.player_name)}
+                        aria-label={`Ta bort status för ${status.player_name}`}
+                        className="min-h-11 rounded-sm px-3 text-xs font-bold text-kedja-deep/80 hover:bg-kedja-paper focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kedja-green"
+                      >
+                        Ta bort
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+                {clearError && (
+                  <p role="alert" className="mt-2 text-xs font-bold text-kedja-ink">
+                    {clearError}
+                  </p>
+                )}
+              </div>
             )}
           </section>
         )}
