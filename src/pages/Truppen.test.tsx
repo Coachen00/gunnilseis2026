@@ -18,6 +18,7 @@ const state = vi.hoisted(() => ({
   isAdmin: false,
   hasSession: true,
   squadLoading: false,
+  usingFallback: false,
   selectGate: null as null | Promise<void>,
   authListener: null as null | ((event: string, session: null) => void),
   rows: [] as unknown[],
@@ -70,7 +71,7 @@ vi.mock("@/hooks/useIsAdmin", () => ({
 }));
 
 vi.mock("@/hooks/useSquad", () => ({
-  useSquad: () => ({ players: PLAYERS, staff: [], loading: state.squadLoading, usingFallback: false }),
+  useSquad: () => ({ players: PLAYERS, staff: [], loading: state.squadLoading, usingFallback: state.usingFallback }),
 }));
 
 const injured: PlayerStatus = {
@@ -97,6 +98,7 @@ describe("Truppen — skadade och sjuka", () => {
     state.isAdmin = false;
     state.hasSession = true;
     state.squadLoading = false;
+    state.usingFallback = false;
     state.selectGate = null;
     state.rows = [];
     state.selectError = null;
@@ -209,6 +211,16 @@ describe("Truppen — skadade och sjuka", () => {
     expect(await screen.findByRole("heading", { name: "Alla tillgängliga" })).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Ta bort status för Gammalt Namn" }));
     await waitFor(() => expect(state.deleteEq).toHaveBeenCalledWith("player_name", "Gammalt Namn"));
+  });
+
+  it("visar inte föräldralösa statusrader när truppen är fallback", async () => {
+    state.isAdmin = true;
+    state.usingFallback = true;
+    state.rows = [{ ...sick, player_name: "Bara I Syncen" }];
+    renderPage();
+    await screen.findByRole("heading", { name: "Alla tillgängliga" });
+    expect(screen.queryByText("Bara I Syncen")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Ta bort status/ })).toBeNull();
   });
 
   it("visar inte föräldralösa statusrader för icke-admin", async () => {

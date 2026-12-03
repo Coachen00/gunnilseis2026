@@ -20,8 +20,12 @@ export function useIsAdmin() {
   useEffect(() => {
     let mounted = true;
     let latestId: string | null = null;
+    // Bara den senaste kontrollen får sätta state; äldre rollsvar ignoreras.
+    let seq = 0;
+    let authEventSeen = false;
 
     const checkAdmin = async (currentUser: User | null) => {
+      const mySeq = ++seq;
       const id = currentUser?.id ?? null;
       // Nytt konto: släpp föregående kontos adminläge direkt, inte först när rollfrågan svarat.
       if (id !== latestId) {
@@ -44,19 +48,21 @@ export function useIsAdmin() {
         .eq("user_id", currentUser.id)
         .eq("role", "admin")
         .maybeSingle();
-      if (mounted && latestId === id) {
+      if (mounted && mySeq === seq) {
         setIsAdmin(Boolean(data));
         setLoading(false);
       }
     };
 
     supabase.auth.getUser().then(({ data: { user: currentUser } }) => {
-      if (!mounted) return;
+      // En auth-händelse som hunnit före är nyare än detta svar.
+      if (!mounted || authEventSeen) return;
       setUser(currentUser);
       checkAdmin(currentUser);
     });
 
     const { data: { subscription } } = supabase.auth.onAuthStateChange((_event, session) => {
+      authEventSeen = true;
       const nextUser = session?.user ?? null;
       setUser(nextUser);
       checkAdmin(nextUser);

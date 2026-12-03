@@ -53,7 +53,8 @@ const Truppen = () => {
   // Sammanfattningen väntar på truppen, annars kan den gälla fallbacklistan.
   const showSummary = statusReady && !loading;
   const unavailable = unavailablePlayers(players, byName);
-  const orphans = canEdit ? orphanStatuses(players, byName) : [];
+  // Med fallbacktruppen saknas synkade namn, så giltiga statusrader skulle se föräldralösa ut.
+  const orphans = canEdit && !usingFallback ? orphanStatuses(players, byName) : [];
   const [clearError, setClearError] = useState<string | null>(null);
 
   const clearOrphan = async (name: string) => {
