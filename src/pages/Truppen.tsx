@@ -40,9 +40,16 @@ const Truppen = () => {
   const { players, staff, loading, usingFallback } = useSquad();
   const grouped = groupSquadByPosition(players);
   const totalPlayers = players.length;
-  const { isAdmin } = useIsAdmin();
-  const { byName, ready: statusReady, error: statusError, retry: retryStatus, setStatus } = usePlayerStatus();
-  const canEdit = isAdmin && statusReady;
+  const { isAdmin, loading: adminLoading } = useIsAdmin();
+  const {
+    byName,
+    ready: statusReady,
+    loading: statusLoading,
+    error: statusError,
+    retry: retryStatus,
+    setStatus,
+  } = usePlayerStatus();
+  const canEdit = isAdmin && !adminLoading && statusReady;
   // Sammanfattningen väntar på truppen, annars kan den gälla fallbacklistan.
   const showSummary = statusReady && !loading;
   const unavailable = unavailablePlayers(players, byName);
@@ -70,6 +77,12 @@ const Truppen = () => {
         {loading && (
           <div className="mb-8 inline-flex items-center gap-2 rounded-md border border-kedja-border bg-white px-3 py-1.5 text-xs text-kedja-deep/70">
             <Loader2 className="h-3 w-3 animate-spin" /> Hämtar truppen…
+          </div>
+        )}
+
+        {statusLoading && !loading && (
+          <div className="mb-8 inline-flex items-center gap-2 rounded-md border border-kedja-border bg-white px-3 py-1.5 text-xs text-kedja-deep/70">
+            <Loader2 className="h-3 w-3 animate-spin" aria-hidden /> Hämtar skadade och sjuka…
           </div>
         )}
 

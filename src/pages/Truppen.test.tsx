@@ -18,6 +18,7 @@ const state = vi.hoisted(() => ({
   isAdmin: false,
   hasSession: true,
   squadLoading: false,
+  selectGate: null as null | Promise<void>,
   authListener: null as null | ((event: string, session: null) => void),
   rows: [] as unknown[],
   selectError: null as null | { code: string; message: string },
@@ -32,7 +33,10 @@ vi.mock("@/integrations/supabase/client", () => {
       from: (table: string) => {
         if (table !== "player_status") throw new Error(`oväntad tabell ${table}`);
         return {
-          select: async () => ({ data: state.selectError ? null : state.rows, error: state.selectError }),
+          select: async () => {
+            if (state.selectGate) await state.selectGate;
+            return { data: state.selectError ? null : state.rows, error: state.selectError };
+          },
           upsert: async (...args: unknown[]) => {
             state.upsert(...args);
             return { error: null };
@@ -93,6 +97,7 @@ describe("Truppen — skadade och sjuka", () => {
     state.isAdmin = false;
     state.hasSession = true;
     state.squadLoading = false;
+    state.selectGate = null;
     state.rows = [];
     state.selectError = null;
     state.upsert.mockClear();
@@ -211,6 +216,18 @@ describe("Truppen — skadade och sjuka", () => {
     renderPage();
     await screen.findByRole("heading", { name: "Alla tillgängliga" });
     expect(screen.queryByText("Gammalt Namn")).toBeNull();
+  });
+
+  it("visar laddningsläge tills statusen hämtats", async () => {
+    let open!: () => void;
+    state.selectGate = new Promise((r) => (open = r));
+    state.rows = [injured];
+    renderPage();
+
+    expect(await screen.findByText("Hämtar skadade och sjuka…")).toBeInTheDocument();
+    await act(async () => open());
+    expect(await screen.findByRole("heading", { name: "1 ej tillgänglig" })).toBeInTheDocument();
+    expect(screen.queryByText("Hämtar skadade och sjuka…")).toBeNull();
   });
 
   it("väntar med sammanfattningen tills truppen är hämtad", async () => {

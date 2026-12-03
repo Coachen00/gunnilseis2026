@@ -19,8 +19,18 @@ export function useIsAdmin() {
 
   useEffect(() => {
     let mounted = true;
+    let latestId: string | null = null;
 
     const checkAdmin = async (currentUser: User | null) => {
+      const id = currentUser?.id ?? null;
+      // Nytt konto: släpp föregående kontos adminläge direkt, inte först när rollfrågan svarat.
+      if (id !== latestId) {
+        latestId = id;
+        if (mounted) {
+          setIsAdmin(false);
+          setLoading(Boolean(currentUser));
+        }
+      }
       if (!currentUser) {
         if (mounted) {
           setIsAdmin(false);
@@ -34,7 +44,7 @@ export function useIsAdmin() {
         .eq("user_id", currentUser.id)
         .eq("role", "admin")
         .maybeSingle();
-      if (mounted) {
+      if (mounted && latestId === id) {
         setIsAdmin(Boolean(data));
         setLoading(false);
       }
