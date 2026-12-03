@@ -85,10 +85,13 @@ export function usePlayerStatus() {
   // visas efter kontobyte — även om bytet sker när sidan inte är monterad.
   useEffect(() => {
     let mounted = true;
+    let authEventSeen = false;
     supabase.auth.getSession().then(({ data }) => {
-      if (mounted) setUserId(data.session?.user.id ?? null);
+      // En auth-händelse som hunnit före är nyare än detta svar.
+      if (mounted && !authEventSeen) setUserId(data.session?.user.id ?? null);
     });
     const { data } = supabase.auth.onAuthStateChange((_event, session) => {
+      authEventSeen = true;
       const nextId = session?.user.id ?? null;
       setUserId(nextId);
       queryClient.removeQueries({

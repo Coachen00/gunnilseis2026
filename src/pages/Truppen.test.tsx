@@ -19,6 +19,7 @@ const state = vi.hoisted(() => ({
   hasSession: true,
   squadLoading: false,
   usingFallback: false,
+  sessionGate: null as null | Promise<void>,
   selectGate: null as null | Promise<void>,
   authListener: null as null | ((event: string, session: null) => void),
   rows: [] as unknown[],
@@ -53,10 +54,10 @@ vi.mock("@/integrations/supabase/client", () => {
       channel: () => channel,
       removeChannel: async () => undefined,
       auth: {
-        getSession: async () => ({
-          data: { session: state.hasSession ? { user: { id: "admin-1" } } : null },
-          error: null,
-        }),
+        getSession: async () => {
+          if (state.sessionGate) await state.sessionGate;
+          return { data: { session: state.hasSession ? { user: { id: "admin-1" } } : null }, error: null };
+        },
         onAuthStateChange: (cb: (event: string, session: null) => void) => {
           state.authListener = cb;
           return { data: { subscription: { unsubscribe: () => undefined } } };
@@ -99,6 +100,7 @@ describe("Truppen — skadade och sjuka", () => {
     state.hasSession = true;
     state.squadLoading = false;
     state.usingFallback = false;
+    state.sessionGate = null;
     state.selectGate = null;
     state.rows = [];
     state.selectError = null;
@@ -279,6 +281,24 @@ describe("Truppen — skadade och sjuka", () => {
     });
     expect(screen.queryByRole("region", { name: /tillgänglig/ })).toBeNull();
     expect(within(playerRow("Bilal Ali")).queryByText("Skadad")).toBeNull();
+  });
+
+  it("låter inte ett sent getSession-svar skriva över en utloggning", async () => {
+    let open!: () => void;
+    state.sessionGate = new Promise((r) => (open = r));
+    state.rows = [injured];
+    renderPage();
+    expect(await screen.findByText("David Lind")).toBeInTheDocument();
+
+    await act(async () => {
+      state.authListener?.("SIGNED_OUT", null);
+    });
+    await act(async () => {
+      open();
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    expect(screen.queryByRole("region", { name: /tillgänglig/ })).toBeNull();
+    expect(screen.queryByText("Skadad")).toBeNull();
   });
 
   it("visar inte cachad status när man kommer tillbaka utan session efter att ha lämnat sidan", async () => {
