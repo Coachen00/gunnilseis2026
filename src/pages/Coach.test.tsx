@@ -21,6 +21,23 @@ describe("Coach", () => {
     expect(screen.queryByRole("heading", { level: 2, name: "Spel" })).not.toBeInTheDocument();
   });
 
+  it("har snabbvägar under fyra ingångar", () => {
+    renderPage();
+
+    const expectations = [
+      ["Spelare", ["/truppen", "/match/kommande"]],
+      ["Övningsbank", ["/taktiktavla", "/spelmodell/planens-ytor", "/traningsplan"]],
+      ["Matchdag", ["/matchblad", "/motstandaranalys"]],
+      ["Övrigt", ["/coach/traningsplanering-host-2026", "/period/2", "/match/matcher"]],
+    ] as const;
+
+    const shortcuts = screen.getByRole("navigation", { name: "Snabbvägar" });
+    for (const [label, paths] of expectations) {
+      const group = within(shortcuts).getByRole("group", { name: label });
+      expect(within(group).getAllByRole("link").map((link) => link.getAttribute("href"))).toEqual(paths);
+    }
+  });
+
   it("gör samtliga coachverktyg sökbara under rätt arbetssteg", () => {
     renderPage();
 
