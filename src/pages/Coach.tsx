@@ -77,6 +77,39 @@ const sections: Array<{
   },
 ];
 
+const shortcuts: Array<{ title: string; links: CoachLink[] }> = [
+  {
+    title: "Spelare",
+    links: [
+      { label: "Truppen", to: "/truppen", support: "Hela truppen per position" },
+      { label: "Kallade", to: "/match/kommande", support: "Uttagna till nästa match" },
+    ],
+  },
+  {
+    title: "Övningsbank",
+    links: [
+      { label: "Taktiktavla", to: "/taktiktavla", support: "Plan, spelare, konor och bollar" },
+      { label: "Planens ytor", to: "/spelmodell/planens-ytor", support: "Korridorer, spelytor och assistyta" },
+      { label: "Träningsplan", to: "/traningsplan", support: "A4 för passet" },
+    ],
+  },
+  {
+    title: "Matchdag",
+    links: [
+      { label: "Matchblad", to: "/matchblad", support: "Plan, trupp och anteckningar" },
+      { label: "Motståndaranalys", to: "/motstandaranalys", support: "Hot, möjligheter och vår plan" },
+    ],
+  },
+  {
+    title: "Övrigt",
+    links: [
+      { label: "Träningsblock", to: "/coach/traningsplanering-host-2026", support: "Veckor och pass, hösten 2026" },
+      { label: "Period 2", to: "/period/2", support: "Vinna bollen och slå till" },
+      { label: "Kalender", to: "/match/matcher", support: "Säsongens matcher" },
+    ],
+  },
+];
+
 const Coach = () => {
   const navItems = sections.map((section, index) => ({
     num: String(index + 1).padStart(2, "0"),
@@ -95,6 +128,28 @@ const Coach = () => {
       >
         <KedjaNav items={navItems} />
       </KedjaHero>
+
+      <nav aria-label="Snabbvägar" className="border-b border-kedja-border bg-white">
+        <div className="mx-auto grid max-w-[1200px] gap-8 px-6 py-12 sm:grid-cols-2 lg:grid-cols-4">
+          {shortcuts.map((group) => (
+            <div key={group.title} role="group" aria-label={group.title}>
+              <p className="mb-3 text-[11px] font-bold uppercase tracking-[0.3em] text-kedja-green">{group.title}</p>
+              <div className="grid gap-3">
+                {group.links.map((link) => (
+                  <Link
+                    key={link.to}
+                    to={link.to}
+                    className="group rounded-xl border border-kedja-border bg-white px-4 py-3 transition-colors hover:border-kedja-green hover:bg-kedja-mint/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kedja-green focus-visible:ring-offset-2"
+                  >
+                    <span className="block text-sm font-extrabold text-kedja-ink group-hover:text-kedja-green">{link.label} →</span>
+                    <span className="mt-1 block text-xs leading-5 text-kedja-deep">{link.support}</span>
+                  </Link>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+      </nav>
 
       {sections.map((section, index) => (
         <KedjaSection
