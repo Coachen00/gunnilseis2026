@@ -17,6 +17,8 @@ const PLAYERS: Player[] = [
 const state = vi.hoisted(() => ({
   isAdmin: false,
   hasSession: true,
+  squadLoading: false,
+  authListener: null as null | (() => void),
   rows: [] as unknown[],
   selectError: null as null | { code: string; message: string },
   upsert: vi.fn(),
@@ -51,7 +53,10 @@ vi.mock("@/integrations/supabase/client", () => {
           error: null,
         }),
         getUser: async () => ({ data: { user: { id: "admin-1" } }, error: null }),
-        onAuthStateChange: () => ({ data: { subscription: { unsubscribe: () => undefined } } }),
+        onAuthStateChange: (cb: () => void) => {
+          state.authListener = cb;
+          return { data: { subscription: { unsubscribe: () => undefined } } };
+        },
       },
     },
   };
@@ -62,7 +67,7 @@ vi.mock("@/hooks/useIsAdmin", () => ({
 }));
 
 vi.mock("@/hooks/useSquad", () => ({
-  useSquad: () => ({ players: PLAYERS, staff: [], loading: false, usingFallback: false }),
+  useSquad: () => ({ players: PLAYERS, staff: [], loading: state.squadLoading, usingFallback: false }),
 }));
 
 const injured: PlayerStatus = {
@@ -88,6 +93,7 @@ describe("Truppen — skadade och sjuka", () => {
   beforeEach(() => {
     state.isAdmin = false;
     state.hasSession = true;
+    state.squadLoading = false;
     state.rows = [];
     state.selectError = null;
     state.upsert.mockClear();
@@ -206,6 +212,45 @@ describe("Truppen — skadade och sjuka", () => {
     renderPage();
     await screen.findByRole("heading", { name: "Alla tillgängliga" });
     expect(screen.queryByText("Gammalt Namn")).toBeNull();
+  });
+
+  it("väntar med sammanfattningen tills truppen är hämtad", async () => {
+    state.squadLoading = true;
+    renderPage();
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    expect(screen.queryByRole("heading", { name: "Alla tillgängliga" })).toBeNull();
+  });
+
+  it("visar fel med 'Försök igen' vid tillfälligt läsfel och hämtar om", async () => {
+    state.isAdmin = true;
+    state.selectError = { code: "08006", message: "connection failure" };
+    renderPage();
+
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Kunde inte hämta vilka som är skadade eller sjuka.");
+    expect(screen.queryByRole("button", { name: /Ändra status/ })).toBeNull();
+
+    state.selectError = null;
+    state.rows = [sick];
+    fireEvent.click(within(alert).getByRole("button", { name: "Försök igen" }));
+    expect(await screen.findByRole("heading", { name: "1 ej tillgänglig" })).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("släpper föregående kontos status vid utloggning", async () => {
+    state.rows = [injured];
+    renderPage();
+    await screen.findByRole("heading", { name: "1 ej tillgänglig" });
+
+    state.hasSession = false;
+    await act(async () => {
+      state.authListener?.();
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    expect(screen.queryByRole("region", { name: /tillgänglig/ })).toBeNull();
+    expect(within(playerRow("Bilal Ali")).queryByText("Skadad")).toBeNull();
   });
 
   it("fungerar utan tabellen: truppen syns, ingen sammanfattning, ingen redigering", async () => {

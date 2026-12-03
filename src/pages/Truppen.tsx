@@ -41,8 +41,10 @@ const Truppen = () => {
   const grouped = groupSquadByPosition(players);
   const totalPlayers = players.length;
   const { isAdmin } = useIsAdmin();
-  const { byName, ready: statusReady, setStatus } = usePlayerStatus();
+  const { byName, ready: statusReady, error: statusError, retry: retryStatus, setStatus } = usePlayerStatus();
   const canEdit = isAdmin && statusReady;
+  // Sammanfattningen väntar på truppen, annars kan den gälla fallbacklistan.
+  const showSummary = statusReady && !loading;
   const unavailable = unavailablePlayers(players, byName);
   const orphans = canEdit ? orphanStatuses(players, byName) : [];
   const [clearError, setClearError] = useState<string | null>(null);
@@ -77,7 +79,23 @@ const Truppen = () => {
           </div>
         )}
 
-        {statusReady && (
+        {statusError && !loading && (
+          <div
+            role="alert"
+            className="mb-8 flex flex-wrap items-center gap-3 rounded-md border border-kedja-border/70 bg-white px-5 py-3 text-sm text-kedja-ink"
+          >
+            Kunde inte hämta vilka som är skadade eller sjuka.
+            <button
+              type="button"
+              onClick={() => retryStatus()}
+              className="min-h-11 rounded-sm border border-kedja-border px-3 text-xs font-bold text-kedja-deep hover:bg-kedja-paper focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-kedja-green"
+            >
+              Försök igen
+            </button>
+          </div>
+        )}
+
+        {showSummary && (
           <section
             aria-labelledby="tillganglighet-rubrik"
             className="mb-8 rounded-md border border-kedja-border/70 bg-white px-5 py-4"
