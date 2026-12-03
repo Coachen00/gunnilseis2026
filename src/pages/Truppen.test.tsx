@@ -269,6 +269,23 @@ describe("Truppen — skadade och sjuka", () => {
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
+  it("döljer tidigare hämtad status när en omläsning misslyckas", async () => {
+    state.isAdmin = true;
+    state.rows = [injured];
+    const client = makeTestQueryClient();
+    renderPage(client);
+    await screen.findByRole("heading", { name: "1 ej tillgänglig" });
+
+    state.selectError = { code: "08006", message: "connection failure" };
+    await act(async () => {
+      await client.invalidateQueries({ queryKey: ["player_status"] });
+    });
+    expect(await screen.findByRole("alert")).toHaveTextContent("Kunde inte hämta");
+    expect(screen.queryByRole("region", { name: /tillgänglig/ })).toBeNull();
+    expect(screen.queryByText("Skadad")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Ändra status/ })).toBeNull();
+  });
+
   it("släpper föregående kontos status vid utloggning", async () => {
     state.rows = [injured];
     renderPage();

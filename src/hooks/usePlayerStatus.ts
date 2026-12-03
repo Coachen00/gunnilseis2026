@@ -121,7 +121,8 @@ export function usePlayerStatus() {
 
   useRealtimeChannel({ table: TABLE, invalidate: [QUERY_KEY] });
 
-  const rows = query.data?.rows;
+  // Misslyckad omläsning: React Query behåller gamla data, men de får inte visas som aktuella.
+  const rows = query.isError ? undefined : query.data?.rows;
   const byName = useMemo(() => new Map((rows ?? []).map((r) => [r.player_name, r])), [rows]);
 
   const setStatus = useCallback(
@@ -150,7 +151,7 @@ export function usePlayerStatus() {
 
   return {
     byName,
-    ready: query.data?.ready ?? false,
+    ready: !query.isError && (query.data?.ready ?? false),
     loading: query.isLoading,
     error: query.error,
     retry: query.refetch,
