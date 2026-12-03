@@ -18,7 +18,7 @@ const state = vi.hoisted(() => ({
   isAdmin: false,
   hasSession: true,
   squadLoading: false,
-  authListener: null as null | (() => void),
+  authListener: null as null | ((event: string, session: null) => void),
   rows: [] as unknown[],
   selectError: null as null | { code: string; message: string },
   upsert: vi.fn(),
@@ -52,8 +52,7 @@ vi.mock("@/integrations/supabase/client", () => {
           data: { session: state.hasSession ? { user: { id: "admin-1" } } : null },
           error: null,
         }),
-        getUser: async () => ({ data: { user: { id: "admin-1" } }, error: null }),
-        onAuthStateChange: (cb: () => void) => {
+        onAuthStateChange: (cb: (event: string, session: null) => void) => {
           state.authListener = cb;
           return { data: { subscription: { unsubscribe: () => undefined } } };
         },
@@ -78,9 +77,9 @@ const injured: PlayerStatus = {
 };
 const sick: PlayerStatus = { player_name: "Carl Berg", status: "sick", note: null, expected_return: null };
 
-const renderPage = () =>
+const renderPage = (client = makeTestQueryClient()) =>
   render(
-    <QueryClientProvider client={makeTestQueryClient()}>
+    <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={["/truppen"]} future={routerFuture}>
         <Truppen />
       </MemoryRouter>
@@ -246,11 +245,29 @@ describe("Truppen — skadade och sjuka", () => {
 
     state.hasSession = false;
     await act(async () => {
-      state.authListener?.();
+      state.authListener?.("SIGNED_OUT", null);
       await new Promise((r) => setTimeout(r, 20));
     });
     expect(screen.queryByRole("region", { name: /tillgänglig/ })).toBeNull();
     expect(within(playerRow("Bilal Ali")).queryByText("Skadad")).toBeNull();
+  });
+
+  it("visar inte cachad status när man kommer tillbaka utan session efter att ha lämnat sidan", async () => {
+    const client = makeTestQueryClient();
+    client.setDefaultOptions({ queries: { retry: false, staleTime: 30_000, gcTime: 5 * 60_000 } });
+    state.rows = [injured];
+    const first = renderPage(client);
+    await screen.findByRole("heading", { name: "1 ej tillgänglig" });
+    first.unmount();
+
+    state.hasSession = false;
+    renderPage(client);
+    expect(await screen.findByText("David Lind")).toBeInTheDocument();
+    await act(async () => {
+      await new Promise((r) => setTimeout(r, 20));
+    });
+    expect(screen.queryByRole("region", { name: /tillgänglig/ })).toBeNull();
+    expect(screen.queryByText("Skadad")).toBeNull();
   });
 
   it("fungerar utan tabellen: truppen syns, ingen sammanfattning, ingen redigering", async () => {

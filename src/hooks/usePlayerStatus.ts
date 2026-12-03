@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { supabase } from "@/integrations/supabase/client";
@@ -78,12 +78,34 @@ export function formatReturnDate(iso: string): string {
 
 export function usePlayerStatus() {
   const queryClient = useQueryClient();
+  // undefined = sessionen inte kontrollerad än, null = ingen Supabase-session.
+  const [userId, setUserId] = useState<string | null | undefined>(undefined);
+
+  // Cachen nycklas per konto, så att föregående användares hälsouppgifter aldrig
+  // visas efter kontobyte — även om bytet sker när sidan inte är monterad.
+  useEffect(() => {
+    let mounted = true;
+    supabase.auth.getSession().then(({ data }) => {
+      if (mounted) setUserId(data.session?.user.id ?? null);
+    });
+    const { data } = supabase.auth.onAuthStateChange((_event, session) => {
+      const nextId = session?.user.id ?? null;
+      setUserId(nextId);
+      queryClient.removeQueries({
+        predicate: (q) => q.queryKey[0] === QUERY_KEY[0] && q.queryKey[1] !== nextId,
+      });
+    });
+    return () => {
+      mounted = false;
+      data.subscription.unsubscribe();
+    };
+  }, [queryClient]);
 
   const query = useQuery<StatusData>({
-    queryKey: QUERY_KEY,
+    queryKey: [...QUERY_KEY, userId ?? null],
+    enabled: userId !== undefined,
     queryFn: async () => {
-      const { data: auth } = await supabase.auth.getSession();
-      if (!auth.session) return { rows: [], ready: false };
+      if (!userId) return { rows: [], ready: false };
       const { data, error } = await statusTable().select("player_name,status,note,expected_return");
       if (error) {
         logger.warn(error, { scope: "player_status" });
@@ -96,14 +118,6 @@ export function usePlayerStatus() {
 
   useRealtimeChannel({ table: TABLE, invalidate: [QUERY_KEY] });
 
-  // Byte av konto eller utloggning: släng cachen så att ingen ser föregående användares data.
-  useEffect(() => {
-    const { data } = supabase.auth.onAuthStateChange(() => {
-      queryClient.resetQueries({ queryKey: QUERY_KEY });
-    });
-    return () => data.subscription.unsubscribe();
-  }, [queryClient]);
-
   const rows = query.data?.rows;
   const byName = useMemo(() => new Map((rows ?? []).map((r) => [r.player_name, r])), [rows]);
 
@@ -114,14 +128,13 @@ export function usePlayerStatus() {
         if (error) throw error;
       } else {
         const note = input.note?.trim().slice(0, NOTE_MAX_LENGTH) || null;
-        const { data: auth } = await supabase.auth.getUser();
         const { error } = await statusTable().upsert(
           {
             player_name: playerName,
             status: input.status,
             note,
             expected_return: input.expectedReturn || null,
-            updated_by: auth.user?.id ?? null,
+            updated_by: userId ?? null,
           },
           { onConflict: "player_name" },
         );
@@ -129,7 +142,7 @@ export function usePlayerStatus() {
       }
       await queryClient.invalidateQueries({ queryKey: QUERY_KEY });
     },
-    [queryClient],
+    [queryClient, userId],
   );
 
   return {
